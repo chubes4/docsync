@@ -3,10 +3,8 @@
 
 namespace DocSync\Sync;
 
-use DataMachine\Abilities\HandlerAbilities;
 use DataMachine\Core\Database\Flows\Flows;
 use DataMachine\Core\Database\Pipelines\Pipelines;
-use DataMachine\Engine\AI\System\Tasks\SystemTask;
 use DataMachine\Engine\Scheduling\FlowRoutines;
 use DocSync\Core\Project;
 use WP_Error;
@@ -17,20 +15,38 @@ class DataMachineSync {
 	private const PIPELINE_OPTION = 'docsync_dm_pipeline_id';
 
 	public static function register_task(): void {
-		if ( class_exists( SystemTask::class ) ) {
-			add_filter( 'datamachine_tasks', array( ApplyGitHubFileTask::class, 'registerTask' ) );
-		}
+		add_filter( 'datamachine_tasks', array( ApplyGitHubFileTask::class, 'registerTask' ) );
 	}
 
-	public static function is_available(): bool {
-		return class_exists( SystemTask::class ) && class_exists( HandlerAbilities::class )
-			&& ( new HandlerAbilities() )->getHandler( 'github', 'fetch' ) !== null;
+	/** Get top-level projects with a configured GitHub URL. */
+	public static function get_syncable_terms(): array {
+		$terms = get_terms( array(
+			'taxonomy'   => Project::TAXONOMY,
+			'hide_empty' => false,
+			'parent'     => 0,
+		) );
+
+		if ( is_wp_error( $terms ) ) {
+			return array();
+		}
+
+		return array_values( array_filter( $terms, static fn( $term ) => ! empty( get_term_meta( $term->term_id, 'project_github_url', true ) ) ) );
+	}
+
+	/** Parse an HTTPS or SSH GitHub repository URL into its owner and name. */
+	public static function parse_repo_url( string $url ): ?array {
+		$pattern = '#^(?:(?:https?://|ssh://(?:git@)?)github\.com/|git@github\.com:)([a-z0-9-]+)/([a-z0-9_.-]+?)(?:\.git)?(?:/|$)#i';
+		if ( ! preg_match( $pattern, trim( $url ), $matches ) ) {
+			return null;
+		}
+
+		return array( 'owner' => $matches[1], 'repo' => $matches[2] );
 	}
 
 	public static function fetch_config( int $term_id ): array|WP_Error {
 		$url  = (string) get_term_meta( $term_id, 'project_github_url', true );
-		$repo = GitHubClient::parse_repo_url( $url );
-		if ( ! $repo || ! preg_match( '#^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$#D', $repo['owner'] . '/' . $repo['repo'] ) ) {
+		$repo = self::parse_repo_url( $url );
+		if ( ! $repo ) {
 			return new WP_Error( 'docsync_invalid_repo', 'Invalid GitHub repository URL.' );
 		}
 
@@ -44,13 +60,9 @@ class DataMachineSync {
 	}
 
 	public static function ensure( array $input ): array|WP_Error {
-		if ( ! self::is_available() ) {
-			return new WP_Error( 'docsync_dm_unavailable', 'Activate Data Machine and its GitHub extension first.' );
-		}
-
 		$slug     = $input['project'] ?? '';
 		$dry_run  = ! empty( $input['dry_run'] );
-		$terms    = CronSync::get_syncable_terms();
+		$terms    = self::get_syncable_terms();
 		$projects = array();
 		$errors   = array();
 
@@ -201,7 +213,7 @@ class DataMachineSync {
 		if ( $webhook ) {
 			// The authenticated DocSync webhook has no WordPress user. Use Data
 			// Machine's one-off scheduler hook rather than granting it ability permissions.
-			$action_id = function_exists( 'as_enqueue_async_action' ) && class_exists( FlowRoutines::class )
+			$action_id = function_exists( 'as_enqueue_async_action' )
 				? as_enqueue_async_action( FlowRoutines::ONE_TIME_HOOK, array( $flow_id ), FlowRoutines::LEGACY_GROUP )
 				: 0;
 			return $action_id

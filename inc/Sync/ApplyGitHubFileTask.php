@@ -47,7 +47,7 @@ class ApplyGitHubFileTask extends SystemTask {
 		$file_sha     = '';
 		$removal_sha  = '';
 		$files_synced = 0;
-		$removed      = 0;
+		$changes      = array( 'added' => array(), 'updated' => array(), 'removed' => array() );
 
 		try {
 			if ( ! is_array( $packets ) ) {
@@ -67,7 +67,7 @@ class ApplyGitHubFileTask extends SystemTask {
 						throw new \RuntimeException( "Failed to delete documentation: {$path}" );
 					}
 					$removal_sha = $sha;
-					++$removed;
+					$changes['removed'][] = $path;
 					continue;
 				}
 
@@ -80,6 +80,8 @@ class ApplyGitHubFileTask extends SystemTask {
 				if ( ! $result['success'] ) {
 					throw new \RuntimeException( $result['error'] ?? "Failed to sync: {$path}" );
 				}
+				$bucket = 'created' === $result['action'] ? 'added' : 'updated';
+				$changes[ $bucket ][] = $path;
 				$file_sha = $sha;
 				++$files_synced;
 			}
@@ -89,14 +91,21 @@ class ApplyGitHubFileTask extends SystemTask {
 			return;
 		}
 
-		update_term_meta( $term_id, 'project_last_sync_time', time() );
+		$old_sha = get_term_meta( $term_id, 'project_last_sync_sha', true );
 		// Pending removals can belong to an older commit than the fetched files.
-		update_term_meta( $term_id, 'project_last_sync_sha', '' !== $file_sha ? $file_sha : $removal_sha );
+		$new_sha = '' !== $file_sha ? $file_sha : $removal_sha;
+		update_term_meta( $term_id, 'project_last_sync_time', time() );
+		update_term_meta( $term_id, 'project_last_sync_sha', $new_sha );
 		update_term_meta( $term_id, 'project_files_synced', $files_synced );
 		RepoSync::update_sync_status( $term_id, 'success' );
+		( new SyncNotifier() )->queue( $term_id, $changes + array(
+			'success' => true,
+			'old_sha' => $old_sha,
+			'new_sha' => $new_sha,
+		) );
 		$this->completeJob( $jobId, array(
 			'files_synced' => $files_synced,
-			'removed'      => $removed,
+			'removed'      => count( $changes['removed'] ),
 		) );
 	}
 

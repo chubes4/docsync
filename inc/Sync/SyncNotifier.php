@@ -56,23 +56,10 @@ class SyncNotifier {
 	}
 
 	/**
-	 * Queue a sync result for the next daily digest.
-	 *
-	 * Replaces the previous per-sync immediate email. Kept named send()
-	 * so existing call sites continue to work unchanged.
+	 * Add a sync result to the pending daily digest queue.
 	 *
 	 * @param int   $term_id Project term ID.
-	 * @param array $results Sync results from RepoSync.
-	 */
-	public function send( int $term_id, array $results ): void {
-		$this->queue( $term_id, $results );
-	}
-
-	/**
-	 * Add a sync result to the pending digest queue.
-	 *
-	 * @param int   $term_id Project term ID.
-	 * @param array $results Sync results from RepoSync.
+	 * @param array $results Project results from the Data Machine apply task.
 	 */
 	public function queue( int $term_id, array $results ): void {
 		if ( ! $this->has_changes( $results ) ) {

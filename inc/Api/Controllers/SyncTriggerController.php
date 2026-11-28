@@ -22,8 +22,6 @@
 namespace DocSync\Api\Controllers;
 
 use DocSync\Core\Project;
-use DocSync\PluginConfig;
-use DocSync\Sync\CronSync;
 use DocSync\Sync\DataMachineSync;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -110,9 +108,7 @@ class SyncTriggerController {
 			return $term;
 		}
 
-		$result = DataMachineSync::is_available()
-			? DataMachineSync::run( $term->term_id, true )
-			: CronSync::sync_term( $term->term_id );
+		$result = DataMachineSync::run( $term->term_id, true );
 
 		if ( ! $result['success'] ) {
 			return new WP_Error(
@@ -122,19 +118,7 @@ class SyncTriggerController {
 			);
 		}
 
-		if ( ! empty( $result['queued'] ) ) {
-			return new WP_REST_Response( $result + array( 'project' => $term->slug ), 202 );
-		}
-
-		return rest_ensure_response( array(
-			'success'   => true,
-			'project'   => $term->slug,
-			'term_id'   => $term->term_id,
-			'added'     => count( $result['added'] ?? array() ),
-			'updated'   => count( $result['updated'] ?? array() ),
-			'removed'   => count( $result['removed'] ?? array() ),
-			'unchanged' => count( $result['unchanged'] ?? array() ),
-		) );
+		return new WP_REST_Response( $result + array( 'project' => $term->slug ), 202 );
 	}
 
 	/**
@@ -216,30 +200,14 @@ class SyncTriggerController {
 	 * @return \WP_Term|WP_Error The term, or error if not found.
 	 */
 	private static function find_project_by_repo_url( string $repo_url ): \WP_Term|WP_Error {
-		$normalized = self::normalize_github_url( $repo_url );
-
-		$terms = get_terms( array(
-			'taxonomy'   => Project::TAXONOMY,
-			'hide_empty' => false,
-			'meta_query' => array(
-				array(
-					'key'     => 'project_github_url',
-					'compare' => 'EXISTS',
-				),
-			),
-		) );
-
-		if ( is_wp_error( $terms ) || empty( $terms ) ) {
-			return new WP_Error(
-				'sync_project_not_found',
-				'No projects with GitHub URLs configured.',
-				array( 'status' => 404 )
-			);
+		$repo = DataMachineSync::parse_repo_url( strtolower( $repo_url ) );
+		if ( ! $repo ) {
+			return new WP_Error( 'sync_invalid_repo', 'Invalid GitHub repository URL.', array( 'status' => 400 ) );
 		}
 
-		foreach ( $terms as $term ) {
-			$stored_url = get_term_meta( $term->term_id, 'project_github_url', true );
-			if ( self::normalize_github_url( $stored_url ) === $normalized ) {
+		foreach ( DataMachineSync::get_syncable_terms() as $term ) {
+			$stored_url = (string) get_term_meta( $term->term_id, 'project_github_url', true );
+			if ( DataMachineSync::parse_repo_url( strtolower( $stored_url ) ) === $repo ) {
 				return $term;
 			}
 		}
@@ -249,22 +217,6 @@ class SyncTriggerController {
 			"No project found matching repository URL: {$repo_url}",
 			array( 'status' => 404 )
 		);
-	}
-
-	/**
-	 * Normalize a GitHub URL for comparison.
-	 *
-	 * Strips trailing slashes, .git suffix, and lowercases.
-	 *
-	 * @param string $url GitHub URL.
-	 * @return string Normalized URL.
-	 */
-	private static function normalize_github_url( string $url ): string {
-		$url = strtolower( trim( $url ) );
-		$url = rtrim( $url, '/' );
-		$url = preg_replace( '/\.git$/', '', $url );
-
-		return $url;
 	}
 
 	/**

@@ -9,8 +9,6 @@
 namespace DocSync\Admin;
 
 use DocSync\Api\Controllers\SyncTriggerController;
-use DocSync\Sync\CronSync;
-use DocSync\Sync\DataMachineSync;
 
 class SettingsPage {
 
@@ -42,25 +40,6 @@ class SettingsPage {
 	public static function register_settings(): void {
 		register_setting(
 			self::OPTION_GROUP,
-			CronSync::OPTION_PAT,
-			array(
-				'type'              => 'string',
-				'sanitize_callback' => 'sanitize_text_field',
-			)
-		);
-
-		register_setting(
-			self::OPTION_GROUP,
-			CronSync::OPTION_INTERVAL,
-			array(
-				'type'              => 'string',
-				'default'           => 'twicedaily',
-				'sanitize_callback' => array( __CLASS__, 'sanitize_interval' ),
-			)
-		);
-
-		register_setting(
-			self::OPTION_GROUP,
 			SyncTriggerController::OPTION_SYNC_TOKEN,
 			array(
 				'type'              => 'string',
@@ -79,33 +58,9 @@ class SettingsPage {
 
 		add_settings_section(
 			'docsync_github_section',
-			__( 'GitHub Sync', 'docsync' ),
+			__( 'Sync', 'docsync' ),
 			array( __CLASS__, 'render_section' ),
 			self::PAGE_SLUG
-		);
-
-		add_settings_field(
-			'docsync_github_pat',
-			__( 'Personal Access Token', 'docsync' ),
-			array( __CLASS__, 'render_pat_field' ),
-			self::PAGE_SLUG,
-			'docsync_github_section'
-		);
-
-		add_settings_field(
-			'docsync_github_test',
-			__( 'Connection Test', 'docsync' ),
-			array( __CLASS__, 'render_test_field' ),
-			self::PAGE_SLUG,
-			'docsync_github_section'
-		);
-
-		add_settings_field(
-			'docsync_sync_interval',
-			__( 'Sync Interval', 'docsync' ),
-			array( __CLASS__, 'render_interval_field' ),
-			self::PAGE_SLUG,
-			'docsync_github_section'
 		);
 
 		// Sync Trigger section.
@@ -134,119 +89,11 @@ class SettingsPage {
 	}
 
 	/**
-	 * Sanitize interval option.
-	 *
-	 * @param string $value Input value.
-	 * @return string Sanitized interval.
-	 */
-	public static function sanitize_interval( string $value ): string {
-		$allowed = array( 'hourly', 'twicedaily', 'daily' );
-
-		if ( ! in_array( $value, $allowed, true ) ) {
-			return 'twicedaily';
-		}
-
-		$current = get_option( CronSync::OPTION_INTERVAL, 'twicedaily' );
-		if ( $value !== $current ) {
-			CronSync::reschedule( $value );
-		}
-
-		return $value;
-	}
-
-	/**
-	 * Render section description.
+	 * Describe where project flows and GitHub credentials are managed.
 	 */
 	public static function render_section(): void {
-		echo '<p>';
-		esc_html_e( 'Configure automatic sync of documentation from GitHub repositories.', 'docsync' );
-		echo '</p>';
-	}
-
-	/**
-	 * Render PAT field.
-	 */
-	public static function render_pat_field(): void {
-		$value  = get_option( CronSync::OPTION_PAT, '' );
-		$masked = ! empty( $value ) ? str_repeat( '*', 8 ) . substr( $value, -4 ) : '';
-		?>
-		<input
-			type="password"
-			id="<?php echo esc_attr( CronSync::OPTION_PAT ); ?>"
-			name="<?php echo esc_attr( CronSync::OPTION_PAT ); ?>"
-			value="<?php echo esc_attr( $value ); ?>"
-			class="regular-text"
-			autocomplete="new-password"
-		/>
-		<?php if ( ! empty( $masked ) ) : ?>
-			<p class="description">
-				<?php
-				printf(
-					/* translators: %s: masked token */
-					esc_html__( 'Current token: %s', 'docsync' ),
-					'<code>' . esc_html( $masked ) . '</code>'
-				);
-				?>
-			</p>
-		<?php endif; ?>
-		<p class="description">
-			<?php esc_html_e( 'GitHub Personal Access Token with repo read access.', 'docsync' ); ?>
-			<a href="https://github.com/settings/tokens" target="_blank" rel="noopener">
-				<?php esc_html_e( 'Create token', 'docsync' ); ?>
-			</a>
-		</p>
-		<?php
-	}
-
-	/**
-	 * Render test connection field.
-	 */
-	public static function render_test_field(): void {
-		?>
-		<button type="button" class="button button-secondary" id="docsync-test-token">
-			<?php esc_html_e( 'Test GitHub Connection', 'docsync' ); ?>
-		</button>
-		<div id="docsync-test-results" style="margin-top: 10px;"></div>
-		<?php
-	}
-
-	/**
-	 * Render interval field.
-	 */
-	public static function render_interval_field(): void {
-		if ( DataMachineSync::is_available() ) {
-			echo '<p>' . esc_html__( 'Data Machine manages the schedule. Provision project flows with wp docsync project flows ensure.', 'docsync' ) . '</p>';
-			return;
-		}
-
-		$value     = get_option( CronSync::OPTION_INTERVAL, 'twicedaily' );
-		$intervals = array(
-			'hourly'     => __( 'Hourly', 'docsync' ),
-			'twicedaily' => __( 'Twice Daily', 'docsync' ),
-			'daily'      => __( 'Daily', 'docsync' ),
-		);
-		?>
-		<select
-			id="<?php echo esc_attr( CronSync::OPTION_INTERVAL ); ?>"
-			name="<?php echo esc_attr( CronSync::OPTION_INTERVAL ); ?>"
-		>
-			<?php foreach ( $intervals as $key => $label ) : ?>
-				<option value="<?php echo esc_attr( $key ); ?>" <?php selected( $value, $key ); ?>>
-					<?php echo esc_html( $label ); ?>
-				</option>
-			<?php endforeach; ?>
-		</select>
-		<?php
-		$next = CronSync::get_next_scheduled();
-		if ( $next ) {
-			echo '<p class="description">';
-			printf(
-				/* translators: %s: formatted date/time */
-				esc_html__( 'Next sync: %s', 'docsync' ),
-				esc_html( (string) wp_date( 'M j, Y \a\t g:ia', $next ) )
-			);
-			echo '</p>';
-		}
+		echo '<p>' . esc_html__( 'Syncing runs as Data Machine flows, one per project. Manage your flows and GitHub authentication in Data Machine.', 'docsync' ) . '</p>';
+		echo '<p><a href="' . esc_url( admin_url( 'admin.php?page=datamachine-pipelines' ) ) . '">' . esc_html__( 'Open Data Machine', 'docsync' ) . '</a></p>';
 	}
 
 	/**
@@ -354,7 +201,7 @@ class SettingsPage {
 			<hr />
 
 			<h2><?php esc_html_e( 'Manual Sync', 'docsync' ); ?></h2>
-			<p><?php esc_html_e( 'Run a sync for all configured projects now.', 'docsync' ); ?></p>
+			<p><?php esc_html_e( 'Queue the Data Machine flows for all configured projects.', 'docsync' ); ?></p>
 			<button type="button" class="button button-secondary" id="docsync-sync-all">
 				<?php esc_html_e( 'Sync All Now', 'docsync' ); ?>
 			</button>

@@ -10,6 +10,7 @@
  * Text Domain: docsync
  * Requires at least: 6.9
  * Requires PHP: 8.0
+ * Requires Plugins: data-machine, data-machine-github
  */
 
 // Prevent direct access
@@ -40,7 +41,14 @@ use DocSync\Templates\ProjectCard;
 use DocSync\Templates\Homepage;
 use DocSync\Templates\SearchBar;
 use DocSync\Templates\TableOfContents;
-use DocSync\Sync\CronSync;
+use DataMachine\Core\Database\Flows\Flows;
+use DataMachine\Core\Database\Pipelines\Pipelines;
+use DataMachine\Engine\AI\System\Tasks\SystemTask;
+use DataMachine\Engine\Scheduling\FlowRoutines;
+use DataMachineGitHub\Handlers\GitHub\GitHubFetch;
+use DocSync\Sync\DataMachineSync;
+use DocSync\Sync\SyncUpgrade;
+use DocSync\Abilities\SyncAbilities;
 use DocSync\Sync\SyncNotifier;
 use DocSync\Admin\SettingsPage;
 use DocSync\Admin\ProjectColumns;
@@ -57,8 +65,6 @@ add_action( 'docsync_project_registered', function() {
 	ProjectColumns::init();
 } );
 
-CronSync::init();
-SyncNotifier::init();
 SettingsPage::init();
 DocumentationColumns::init();
 
@@ -117,41 +123,34 @@ add_filter( 'docsync_search_post_types', function( $post_types ) {
 	return $post_types;
 } );
 
+/**
+ * Sync layer — Data Machine owns scheduling, fetch and job history.
+ *
+ * The content layer above works without it; syncing does not exist without it.
+ */
+add_action( 'plugins_loaded', static function (): void {
+	if ( ! class_exists( SystemTask::class ) || ! class_exists( Flows::class ) || ! class_exists( Pipelines::class ) || ! class_exists( FlowRoutines::class ) || ! class_exists( GitHubFetch::class ) ) {
+		add_action( 'admin_notices', static function (): void {
+			echo '<div class="notice notice-error"><p>' . esc_html__( 'DocSync sync requires Data Machine and Data Machine GitHub to be active.', 'docsync' ) . '</p></div>';
+		} );
+		return;
+	}
+
+	DataMachineSync::register_task();
+	SyncNotifier::init();
+	add_action( 'admin_init', array( SyncUpgrade::class, 'run' ) );
+	add_action( 'wp_abilities_api_init', array( SyncAbilities::class, 'register' ) );
+	add_action( 'rest_api_init', array( Routes::class, 'register_sync_trigger_route' ) );
+
+	if ( defined( 'WP_CLI' ) && WP_CLI ) {
+		add_action( 'init', array( SyncUpgrade::class, 'run' ) );
+		\DocSync\WPCLI\CLI::register_sync();
+	}
+}, 30 );
+
 register_activation_hook( __FILE__, function() {
-	docsync_maybe_migrate_options();
 	flush_rewrite_rules();
 } );
-
-/**
- * Migrate options from the old chubes_docs_ prefix to docsync_ prefix.
- *
- * Runs on activation. Safe to call multiple times — only migrates
- * if old options exist and new ones don't.
- *
- * @since 0.1.0
- */
-function docsync_maybe_migrate_options() {
-	$migrations = [
-		'chubes_docs_github_pat'    => 'docsync_github_pat',
-		'chubes_docs_sync_interval' => 'docsync_sync_interval',
-	];
-
-	foreach ( $migrations as $old_key => $new_key ) {
-		$old_value = get_option( $old_key );
-		if ( $old_value !== false && get_option( $new_key ) === false ) {
-			update_option( $new_key, $old_value );
-			delete_option( $old_key );
-		}
-	}
-
-	// Migrate cron hook.
-	$old_hook = 'chubes_docs_github_sync';
-	$new_hook = 'docsync_github_sync';
-	$old_next = wp_next_scheduled( $old_hook );
-	if ( $old_next ) {
-		wp_unschedule_event( $old_next, $old_hook );
-	}
-}
 
 register_deactivation_hook( __FILE__, function() {
 	flush_rewrite_rules();
