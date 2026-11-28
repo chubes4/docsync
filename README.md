@@ -25,14 +25,14 @@ WordPress (documentation CPT)
 
 ## Features
 
-- **GitHub sync** — full and incremental sync via commit SHA comparison
+- **GitHub sync** — deterministic Data Machine flows with a legacy commit-SHA sync fallback
 - **Markdown processing** — GitHub Flavored Markdown with internal link resolution
 - **Hierarchical organization** — `project` and `project_type` taxonomies with deep URL routing
 - **REST API** — full CRUD under `docsync/v1` with markdown output for AI agents
 - **WP-CLI** — `wp docsync docs {list, get, search, sync}` and `wp docsync project {ensure, tree}`
 - **WP Abilities API** — AI agent capabilities for sync, search, and project inspection
 - **Orphan cleanup** — docs removed from the repo are automatically deleted
-- **Scheduled sync** — configurable WP-Cron intervals (hourly / twice daily / daily)
+- **Scheduled sync** — daily Data Machine flows, or configurable WP-Cron intervals in fallback mode
 - **Admin UI** — settings page with GitHub PAT configuration, connection diagnostics, per-project sync controls
 - **Theme-agnostic** — works on any WordPress theme. Frontend templates are opt-in.
 
@@ -45,15 +45,23 @@ WordPress (documentation CPT)
 
 1. Upload the `docsync` directory to `wp-content/plugins/`
 2. Activate the plugin
-3. Go to **Documentation → Settings** and enter your GitHub Personal Access Token
-4. Create a project term under **Documentation → Projects**, set its GitHub URL
-5. Sync: click "Sync" in the admin, use `wp docsync docs sync --all`, or wait for cron
+3. Create a top-level project term under **Documentation → Projects** and set its GitHub URL
+4. Activate Data Machine and the `data-machine-github` extension, configure GitHub credentials there if needed, then provision daily sync flows:
+
+   ```bash
+   wp docsync project flows ensure --dry-run
+   wp docsync project flows ensure
+   ```
+
+5. To queue an immediate run, click **Sync Now** on the project or use `wp docsync docs sync <term_id>`.
+
+Use `--project=<slug>` to provision a single project. Re-run the command after changing a project's GitHub URL or docs path. See the [Sync Guide](docs/sync-guide.md#data-machine-sync) for setup and monitoring. If Data Machine or its GitHub handler is unavailable, configure a GitHub PAT under **Documentation → Settings** to use DocSync's legacy WP-Cron sync.
 
 ## Configuration
 
 ### GitHub PAT
 
-Generate a [Personal Access Token](https://github.com/settings/tokens) with `repo` scope (for private repos) or no scope (for public repos only). Enter it at **Documentation → Settings**.
+For the legacy fallback, generate a [Personal Access Token](https://github.com/settings/tokens) with `repo` scope (for private repos) or no scope (for public repos only). Enter it at **Documentation → Settings**.
 
 ### Adding a Repository
 
@@ -61,11 +69,11 @@ Generate a [Personal Access Token](https://github.com/settings/tokens) with `rep
 2. Create or edit a term
 3. Set **GitHub URL** (e.g., `https://github.com/your-org/your-repo`)
 4. Set **Docs Path** (default: `docs`) — the directory in the repo containing `.md` files
-5. Click **Sync** to pull docs
+5. If using Data Machine, run `wp docsync project flows ensure --project=<slug>` before clicking **Sync Now**
 
 ### Sync Intervals
 
-Configure at **Documentation → Settings**:
+Data Machine flows are provisioned on a daily schedule. In legacy WP-Cron mode, configure the interval at **Documentation → Settings**:
 - **Hourly** — best for actively developed projects
 - **Twice Daily** — good default
 - **Daily** — for stable projects

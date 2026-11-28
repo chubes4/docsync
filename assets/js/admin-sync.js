@@ -4,6 +4,8 @@
  * Handles sync operations via REST API on settings and term edit pages.
  */
 
+/* global docSyncAdmin:readonly */
+
 document.addEventListener( 'DOMContentLoaded', function() {
 	'use strict';
 
@@ -22,23 +24,23 @@ document.addEventListener( 'DOMContentLoaded', function() {
 			syncAllStatus.textContent = docSyncAdmin.strings.syncing;
 			syncAllStatus.className = '';
 
-			fetch( docSyncAdmin.restUrl + '/abilities/docsync/sync-docs-batch/run', {
+			fetch( docSyncAdmin.syncAbilityUrl, {
 				method: 'POST',
-				headers: headers,
-				body: JSON.stringify( {} ),
+				headers,
+				body: JSON.stringify( { input: {} } ),
 				credentials: 'same-origin',
 			} )
 				.then( response => response.json() )
 				.then( data => {
 					syncAllButton.disabled = false;
 
-					if ( data.errors && data.errors.length > 0 ) {
-						syncAllStatus.textContent = 'Synced ' + data.repos_synced + ' repos (' + data.errors.length + ' errors)';
-						syncAllStatus.className = 'sync-warning';
-					} else {
-						syncAllStatus.textContent = 'Synced ' + data.repos_synced + ' repos';
-						syncAllStatus.className = 'sync-success';
+					if ( ! data.success ) {
+						throw new Error( data.error || data.message || 'Sync failed.' );
 					}
+					const summary = data.repos_queued ? 'Queued ' + data.repos_queued + ' Data Machine flows' : 'Synced ' + data.repos_synced + ' repos';
+					const errors = data.errors || [];
+					syncAllStatus.textContent = errors.length ? summary + ': ' + errors.join( '; ' ) : summary;
+					syncAllStatus.className = errors.length ? 'sync-warning' : 'sync-success';
 				} )
 				.catch( error => {
 					syncAllButton.disabled = false;
@@ -59,7 +61,7 @@ document.addEventListener( 'DOMContentLoaded', function() {
 
 			fetch( docSyncAdmin.restUrl + '/sync/test-token', {
 				method: 'GET',
-				headers: headers,
+				headers,
 				credentials: 'same-origin',
 			} )
 				.then( response => response.json() )
@@ -106,36 +108,41 @@ document.addEventListener( 'DOMContentLoaded', function() {
 			}
 
 			termSyncButton.disabled = true;
-			if ( termTestButton ) termTestButton.disabled = true;
+			if ( termTestButton ) {
+				termTestButton.disabled = true;
+			}
 			termResults.innerHTML = '<span class="spinner is-active" style="float:none; margin:0 5px 0 0;"></span>' + docSyncAdmin.strings.syncing;
 
-			fetch( docSyncAdmin.restUrl + '/abilities/docsync/sync-docs/run', {
+			fetch( docSyncAdmin.syncAbilityUrl, {
 				method: 'POST',
-				headers: headers,
-				body: JSON.stringify( { term_id: parseInt( termId ) } ),
+				headers,
+				body: JSON.stringify( { input: { term_id: parseInt( termId, 10 ) } } ),
 				credentials: 'same-origin',
 			} )
 				.then( response => response.json() )
 				.then( data => {
 					termSyncButton.disabled = false;
-					if ( termTestButton ) termTestButton.disabled = false;
+					if ( termTestButton ) {
+						termTestButton.disabled = false;
+					}
 
-					if ( data.success ) {
+					if ( ! data.success ) {
+						termResults.textContent = docSyncAdmin.strings.error + ' ' + ( data.error || data.message || 'Sync failed.' );
+					} else if ( data.queued ) {
+						termResults.textContent = 'Data Machine sync queued (job ' + data.job_id + ').';
+					} else {
 						let html = '<div style="background:#f0faf0; border-left:4px solid #00a32a; padding:10px; margin-top:10px;">';
 						html += '<p style="color:#00a32a; margin:0 0 8px;"><strong>' + docSyncAdmin.strings.success + '</strong></p>';
 						html += '<p style="margin:0;">Added: ' + data.added.length + ', Updated: ' + data.updated.length + ', Removed: ' + data.removed.length + (data.renamed.length > 0 ? ', Renamed: ' + data.renamed.length : '') + '</p>';
-						html += '</div>';
-						termResults.innerHTML = html;
-					} else if ( data.error ) {
-						let html = '<div style="background:#fcf0f1; border-left:4px solid #d63638; padding:10px; margin-top:10px;">';
-						html += '<p style="color:#d63638; margin:0;"><strong>' + docSyncAdmin.strings.error + '</strong> ' + data.error + '</p>';
 						html += '</div>';
 						termResults.innerHTML = html;
 					}
 				} )
 				.catch( error => {
 					termSyncButton.disabled = false;
-					if ( termTestButton ) termTestButton.disabled = false;
+					if ( termTestButton ) {
+						termTestButton.disabled = false;
+					}
 					termResults.innerHTML = '<div style="color:#d63638;">Error: ' + error.message + '</div>';
 				} );
 		} );
@@ -151,19 +158,23 @@ document.addEventListener( 'DOMContentLoaded', function() {
 			}
 
 			termTestButton.disabled = true;
-			if ( termSyncButton ) termSyncButton.disabled = true;
+			if ( termSyncButton ) {
+				termSyncButton.disabled = true;
+			}
 			termResults.innerHTML = '<span class="spinner is-active" style="float:none; margin:0 5px 0 0;"></span>' + docSyncAdmin.strings.testingRepo;
 
 			fetch( docSyncAdmin.restUrl + '/sync/test-repo', {
 				method: 'POST',
-				headers: headers,
+				headers,
 				credentials: 'same-origin',
 				body: JSON.stringify( { repo_url: repoUrl } ),
 			} )
 				.then( response => response.json() )
 				.then( data => {
 					termTestButton.disabled = false;
-					if ( termSyncButton ) termSyncButton.disabled = false;
+					if ( termSyncButton ) {
+						termSyncButton.disabled = false;
+					}
 
 					if ( data.success || data.full_name ) {
 						let html = '<div style="background:#f0faf0; border-left:4px solid #00a32a; padding:10px; margin-top:10px;">';
@@ -195,7 +206,9 @@ document.addEventListener( 'DOMContentLoaded', function() {
 				} )
 				.catch( error => {
 					termTestButton.disabled = false;
-					if ( termSyncButton ) termSyncButton.disabled = false;
+					if ( termSyncButton ) {
+						termSyncButton.disabled = false;
+					}
 					termResults.innerHTML = '<div style="color:#d63638;">Error: ' + error.message + '</div>';
 				} );
 		} );

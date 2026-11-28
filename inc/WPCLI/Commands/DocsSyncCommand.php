@@ -29,7 +29,7 @@ class DocsSyncCommand {
 	 * : Sync all projects with GitHub URLs configured
 	 *
 	 * [--force]
-	 * : Force sync even if SHA unchanged
+	 * : Legacy flag; does not reset Data Machine's fetch history.
 	 *
 	 * [--format=<format>]
 	 * : Output format (table, json, yaml)
@@ -56,7 +56,7 @@ class DocsSyncCommand {
 		$sync_all = Utils\get_flag_value( $assoc_args, 'all', false );
 		$format   = sanitize_key( $assoc_args['format'] ?? 'table' );
 
-		if ( ! in_array( $format, [ 'table', 'json', 'yaml' ], true ) ) {
+		if ( ! in_array( $format, array( 'table', 'json', 'yaml' ), true ) ) {
 			WP_CLI::error( '--format must be one of: table, json, yaml' );
 		}
 
@@ -70,27 +70,32 @@ class DocsSyncCommand {
 			WP_CLI::error( 'Project term ID required (e.g. wp docsync docs sync 123) or use --all' );
 		}
 
-		$force = Utils\get_flag_value( $assoc_args, 'force', false );
-		self::sync_single( $term_id, $force, $format );
+		self::sync_single( $term_id, $format );
 	}
 
-	private static function sync_single( int $term_id, bool $force, string $format ): void {
-		$result = CronSync::sync_term( $term_id, $force );
+	private static function sync_single( int $term_id, string $format ): void {
+		$result = CronSync::sync_term( $term_id );
 
 		if ( empty( $result['success'] ) ) {
 			WP_CLI::error( $result['error'] ?? 'Sync failed' );
 		}
 
-		$rows = [
-			[
+		if ( ! empty( $result['queued'] ) ) {
+			WP_CLI::success( 'Data Machine sync queued.' );
+			Utils\format_items( $format, array( $result ), array( 'term_id', 'flow_id', 'job_id' ) );
+			return;
+		}
+
+		$rows = array(
+			array(
 				'term_id'   => (string) $term_id,
-				'added'     => (string) count( $result['added'] ?? [] ),
-				'updated'   => (string) count( $result['updated'] ?? [] ),
-				'removed'   => (string) count( $result['removed'] ?? [] ),
-				'unchanged' => (string) count( $result['unchanged'] ?? [] ),
+				'added'     => (string) count( $result['added'] ?? array() ),
+				'updated'   => (string) count( $result['updated'] ?? array() ),
+				'removed'   => (string) count( $result['removed'] ?? array() ),
+				'unchanged' => (string) count( $result['unchanged'] ?? array() ),
 				'error'     => (string) ( $result['error'] ?? '' ),
-			],
-		];
+			),
+		);
 
 		WP_CLI::success( 'Docs sync complete.' );
 		Utils\format_items( $format, $rows, array_keys( $rows[0] ) );
@@ -99,33 +104,33 @@ class DocsSyncCommand {
 	private static function sync_all( string $format ): void {
 		WP_CLI::log( 'Syncing all projects with GitHub URLs...' );
 
-		$result = SyncAbilities::sync_callback( [] );
+		$result = SyncAbilities::sync_callback( array() );
 
 		if ( empty( $result['success'] ) ) {
 			WP_CLI::error( $result['error'] ?? 'Sync failed' );
 		}
 
-		$rows = [];
+		$rows = array();
 		foreach ( $result['results'] as $term_id => $term_result ) {
 			$term   = get_term( $term_id );
-			$status = $term_result['success'] ? 'OK' : 'FAIL';
+			$status = ! empty( $term_result['queued'] ) ? 'QUEUED' : ( $term_result['success'] ? 'OK' : 'FAIL' );
 			$error  = $term_result['error'] ?? '';
 
 			// Show inline warning for failed projects
 			if ( ! $term_result['success'] && ! empty( $error ) ) {
-				$project_name = $term ? $term->name : "term {$term_id}";
+				$project_name = $term instanceof \WP_Term ? $term->name : "term {$term_id}";
 				WP_CLI::warning( "{$project_name}: {$error}" );
 			}
 
-			$rows[] = [
+			$rows[] = array(
 				'term_id'   => (string) $term_id,
-				'project'   => $term ? $term->name : '',
-				'added'     => (string) count( $term_result['added'] ?? [] ),
-				'updated'   => (string) count( $term_result['updated'] ?? [] ),
-				'removed'   => (string) count( $term_result['removed'] ?? [] ),
-				'unchanged' => (string) count( $term_result['unchanged'] ?? [] ),
+				'project'   => $term instanceof \WP_Term ? $term->name : '',
+				'added'     => (string) count( $term_result['added'] ?? array() ),
+				'updated'   => (string) count( $term_result['updated'] ?? array() ),
+				'removed'   => (string) count( $term_result['removed'] ?? array() ),
+				'unchanged' => (string) count( $term_result['unchanged'] ?? array() ),
 				'status'    => $status,
-			];
+			);
 		}
 
 		if ( ! empty( $result['errors'] ) ) {
@@ -135,7 +140,8 @@ class DocsSyncCommand {
 		}
 
 		WP_CLI::success( sprintf(
-			'Synced %d repos: %d added, %d updated, %d removed',
+			'Queued %d Data Machine flows; synced %d repos directly: %d added, %d updated, %d removed',
+			$result['repos_queued'],
 			$result['repos_synced'],
 			$result['total_added'],
 			$result['total_updated'],

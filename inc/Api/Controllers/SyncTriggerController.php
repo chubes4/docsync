@@ -24,6 +24,7 @@ namespace DocSync\Api\Controllers;
 use DocSync\Core\Project;
 use DocSync\PluginConfig;
 use DocSync\Sync\CronSync;
+use DocSync\Sync\DataMachineSync;
 use WP_REST_Request;
 use WP_REST_Response;
 use WP_Error;
@@ -82,14 +83,14 @@ class SyncTriggerController {
 			return new WP_Error(
 				'sync_not_configured',
 				'No sync token or webhook secret configured. Set one in DocSync settings.',
-				[ 'status' => 403 ]
+				array( 'status' => 403 )
 			);
 		}
 
 		return new WP_Error(
 			'sync_unauthorized',
 			'Invalid authentication. Provide a valid Bearer token or GitHub webhook signature.',
-			[ 'status' => 401 ]
+			array( 'status' => 401 )
 		);
 	}
 
@@ -109,25 +110,31 @@ class SyncTriggerController {
 			return $term;
 		}
 
-		$result = CronSync::sync_term( $term->term_id );
+		$result = DataMachineSync::is_available()
+			? DataMachineSync::run( $term->term_id, true )
+			: CronSync::sync_term( $term->term_id );
 
 		if ( ! $result['success'] ) {
 			return new WP_Error(
 				'sync_failed',
 				$result['error'] ?? 'Sync failed',
-				[ 'status' => 500 ]
+				array( 'status' => 500 )
 			);
 		}
 
-		return rest_ensure_response( [
+		if ( ! empty( $result['queued'] ) ) {
+			return new WP_REST_Response( $result + array( 'project' => $term->slug ), 202 );
+		}
+
+		return rest_ensure_response( array(
 			'success'   => true,
 			'project'   => $term->slug,
 			'term_id'   => $term->term_id,
-			'added'     => count( $result['added'] ?? [] ),
-			'updated'   => count( $result['updated'] ?? [] ),
-			'removed'   => count( $result['removed'] ?? [] ),
-			'unchanged' => count( $result['unchanged'] ?? [] ),
-		] );
+			'added'     => count( $result['added'] ?? array() ),
+			'updated'   => count( $result['updated'] ?? array() ),
+			'removed'   => count( $result['removed'] ?? array() ),
+			'unchanged' => count( $result['unchanged'] ?? array() ),
+		) );
 	}
 
 	/**
@@ -165,7 +172,7 @@ class SyncTriggerController {
 		return new WP_Error(
 			'sync_no_project',
 			'Could not determine which project to sync. Provide "project" (slug), "repo_url", or a GitHub push payload.',
-			[ 'status' => 400 ]
+			array( 'status' => 400 )
 		);
 	}
 
@@ -182,7 +189,7 @@ class SyncTriggerController {
 			return new WP_Error(
 				'sync_project_not_found',
 				"Project '{$slug}' not found.",
-				[ 'status' => 404 ]
+				array( 'status' => 404 )
 			);
 		}
 
@@ -192,7 +199,7 @@ class SyncTriggerController {
 			return new WP_Error(
 				'sync_no_github_url',
 				"Project '{$slug}' has no GitHub URL configured.",
-				[ 'status' => 400 ]
+				array( 'status' => 400 )
 			);
 		}
 
@@ -211,22 +218,22 @@ class SyncTriggerController {
 	private static function find_project_by_repo_url( string $repo_url ): \WP_Term|WP_Error {
 		$normalized = self::normalize_github_url( $repo_url );
 
-		$terms = get_terms( [
+		$terms = get_terms( array(
 			'taxonomy'   => Project::TAXONOMY,
 			'hide_empty' => false,
-			'meta_query' => [
-				[
+			'meta_query' => array(
+				array(
 					'key'     => 'project_github_url',
 					'compare' => 'EXISTS',
-				],
-			],
-		] );
+				),
+			),
+		) );
 
 		if ( is_wp_error( $terms ) || empty( $terms ) ) {
 			return new WP_Error(
 				'sync_project_not_found',
 				'No projects with GitHub URLs configured.',
-				[ 'status' => 404 ]
+				array( 'status' => 404 )
 			);
 		}
 
@@ -240,7 +247,7 @@ class SyncTriggerController {
 		return new WP_Error(
 			'sync_project_not_found',
 			"No project found matching repository URL: {$repo_url}",
-			[ 'status' => 404 ]
+			array( 'status' => 404 )
 		);
 	}
 

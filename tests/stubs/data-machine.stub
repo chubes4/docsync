@@ -1,0 +1,45 @@
+<?php
+// Signatures for PHPStan when the optional Data Machine plugin is not installed.
+
+namespace DataMachine\Engine\AI\System\Tasks {
+	abstract class SystemTask {
+		abstract public function getTaskType(): string;
+		abstract public function executeTask( int $jobId, array $params ): void;
+		public function needsPipelineContext(): bool {}
+		public function requiresAgentContext(): bool {}
+		protected function completeJob( int $jobId, array $data ): void {}
+		protected function failJob( int $jobId, string $message ): void {}
+	}
+}
+
+namespace DataMachine\Core {
+	class JobStatus {
+		public static function failed( ?string $reason = null ): self {}
+		public function toString(): string {}
+	}
+}
+
+namespace DataMachine\Core\Database\Flows {
+	class Flows {
+		public function get_flow( int $flow_id ): ?array {}
+	}
+}
+
+namespace DataMachine\Core\Database\Pipelines {
+	class Pipelines {
+		public function get_pipeline( int $pipeline_id ): ?array {}
+	}
+}
+
+namespace DataMachine\Abilities {
+	class HandlerAbilities {
+		public function getHandler( string $handler_slug, ?string $step_type = null ): ?array {}
+	}
+}
+
+namespace DataMachine\Engine\Scheduling {
+	class FlowRoutines {
+		public const ONE_TIME_HOOK = 'datamachine_run_flow_once';
+		public const LEGACY_GROUP  = 'data-machine';
+	}
+}

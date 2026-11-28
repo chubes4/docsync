@@ -14,8 +14,8 @@ class Assets {
 	 * Initialize asset management hooks.
 	 */
 	public static function init() {
-		add_action( 'wp_enqueue_scripts', [ self::class, 'enqueue_frontend_assets' ] );
-		add_action( 'admin_enqueue_scripts', [ self::class, 'enqueue_admin_assets' ] );
+		add_action( 'wp_enqueue_scripts', array( self::class, 'enqueue_frontend_assets' ) );
+		add_action( 'admin_enqueue_scripts', array( self::class, 'enqueue_admin_assets' ) );
 	}
 
 	/**
@@ -34,6 +34,11 @@ class Assets {
 		self::enqueue_single_assets();
 	}
 
+	private static function asset_version( string $path ): string|false {
+		$mtime = filemtime( $path );
+		return false === $mtime ? false : (string) $mtime;
+	}
+
 	/**
 	 * Enqueue design token defaults.
 	 *
@@ -50,8 +55,8 @@ class Assets {
 		wp_enqueue_style(
 			'docsync-tokens',
 			DOCSYNC_URL . 'assets/css/tokens.css',
-			[],
-			filemtime( $tokens_path )
+			array(),
+			self::asset_version( $tokens_path )
 		);
 	}
 
@@ -71,10 +76,10 @@ class Assets {
 			return;
 		}
 
-		$allowed_screens = [
+		$allowed_screens = array(
 			'documentation_page_docsync-settings',
 			'edit-project',
-		];
+		);
 
 		if ( ! in_array( $screen->id, $allowed_screens, true ) ) {
 			return;
@@ -83,23 +88,24 @@ class Assets {
 		wp_enqueue_script(
 			'docsync-sync',
 			DOCSYNC_URL . 'assets/js/admin-sync.js',
-			[],
-			filemtime( DOCSYNC_PATH . 'assets/js/admin-sync.js' ),
+			array(),
+			self::asset_version( DOCSYNC_PATH . 'assets/js/admin-sync.js' ),
 			true
 		);
 
-		wp_localize_script( 'docsync-sync', 'docSyncAdmin', [
-			'restUrl' => rest_url( 'docsync/v1' ),
-			'nonce'   => wp_create_nonce( 'wp_rest' ),
-			'strings' => [
+		wp_localize_script( 'docsync-sync', 'docSyncAdmin', array(
+			'restUrl'        => rest_url( 'docsync/v1' ),
+			'syncAbilityUrl' => rest_url( 'wp-abilities/v1/abilities/docsync/sync-docs/run' ),
+			'nonce'          => wp_create_nonce( 'wp_rest' ),
+			'strings'        => array(
 				'syncing'     => __( 'Syncing...', 'docsync' ),
 				'success'     => __( 'Sync complete!', 'docsync' ),
 				'error'       => __( 'Sync failed:', 'docsync' ),
 				'noRepos'     => __( 'No repositories configured for sync.', 'docsync' ),
 				'testing'     => __( 'Testing connection...', 'docsync' ),
 				'testingRepo' => __( 'Testing repository...', 'docsync' ),
-			],
-		] );
+			),
+		) );
 	}
 
 	/**
@@ -120,8 +126,8 @@ class Assets {
 		wp_enqueue_style(
 			'docsync-archives',
 			DOCSYNC_URL . 'assets/css/archives.css',
-			[ 'docsync-tokens' ],
-			filemtime( DOCSYNC_PATH . 'assets/css/archives.css' )
+			array( 'docsync-tokens' ),
+			self::asset_version( DOCSYNC_PATH . 'assets/css/archives.css' )
 		);
 
 		if ( is_post_type_archive( 'documentation' ) ) {
@@ -136,20 +142,22 @@ class Assets {
 		wp_enqueue_script(
 			'docsync-search',
 			DOCSYNC_URL . 'assets/js/docs-search.js',
-			[],
-			filemtime( DOCSYNC_PATH . 'assets/js/docs-search.js' ),
+			array(),
+			self::asset_version( DOCSYNC_PATH . 'assets/js/docs-search.js' ),
 			true
 		);
 
-		wp_localize_script( 'docsync-search', 'docSyncSearch', [
+		wp_localize_script( 'docsync-search', 'docSyncSearch', array(
 			'restUrl' => rest_url( 'wp/v2/documentation' ),
-			'strings' => [
+			'strings' => array(
 				'loading'   => __( 'Searching...', 'docsync' ),
 				'error'     => __( 'Search failed. Please try again.', 'docsync' ),
+				/* translators: %s: Search query. */
 				'noResults' => __( 'No results for "%s"', 'docsync' ),
+				/* translators: %d: Number of search results. */
 				'viewAll'   => __( 'View all %d results', 'docsync' ),
-			],
-		] );
+			),
+		) );
 	}
 
 	/**
@@ -167,8 +175,8 @@ class Assets {
 		wp_enqueue_style(
 			'docsync-related',
 			DOCSYNC_URL . 'assets/css/related-posts.css',
-			[ 'docsync-tokens' ],
-			filemtime( DOCSYNC_PATH . 'assets/css/related-posts.css' )
+			array( 'docsync-tokens' ),
+			self::asset_version( DOCSYNC_PATH . 'assets/css/related-posts.css' )
 		);
 
 		self::enqueue_layout_assets();
@@ -181,8 +189,8 @@ class Assets {
 		wp_enqueue_style(
 			'docsync-layout',
 			DOCSYNC_URL . 'assets/css/layout.css',
-			[ 'docsync-tokens' ],
-			filemtime( DOCSYNC_PATH . 'assets/css/layout.css' )
+			array( 'docsync-tokens' ),
+			self::asset_version( DOCSYNC_PATH . 'assets/css/layout.css' )
 		);
 	}
 }

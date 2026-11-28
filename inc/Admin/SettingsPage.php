@@ -10,15 +10,16 @@ namespace DocSync\Admin;
 
 use DocSync\Api\Controllers\SyncTriggerController;
 use DocSync\Sync\CronSync;
+use DocSync\Sync\DataMachineSync;
 
 class SettingsPage {
 
-	const PAGE_SLUG = 'docsync-settings';
+	const PAGE_SLUG    = 'docsync-settings';
 	const OPTION_GROUP = 'docsync_settings';
 
 	public static function init(): void {
-		add_action( 'admin_menu', [ __CLASS__, 'add_menu' ] );
-		add_action( 'admin_init', [ __CLASS__, 'register_settings' ] );
+		add_action( 'admin_menu', array( __CLASS__, 'add_menu' ) );
+		add_action( 'admin_init', array( __CLASS__, 'register_settings' ) );
 	}
 
 	/**
@@ -31,7 +32,7 @@ class SettingsPage {
 			__( 'Settings', 'docsync' ),
 			'manage_options',
 			self::PAGE_SLUG,
-			[ __CLASS__, 'render_page' ]
+			array( __CLASS__, 'render_page' )
 		);
 	}
 
@@ -42,51 +43,51 @@ class SettingsPage {
 		register_setting(
 			self::OPTION_GROUP,
 			CronSync::OPTION_PAT,
-			[
+			array(
 				'type'              => 'string',
 				'sanitize_callback' => 'sanitize_text_field',
-			]
+			)
 		);
 
 		register_setting(
 			self::OPTION_GROUP,
 			CronSync::OPTION_INTERVAL,
-			[
+			array(
 				'type'              => 'string',
 				'default'           => 'twicedaily',
-				'sanitize_callback' => [ __CLASS__, 'sanitize_interval' ],
-			]
+				'sanitize_callback' => array( __CLASS__, 'sanitize_interval' ),
+			)
 		);
 
 		register_setting(
 			self::OPTION_GROUP,
 			SyncTriggerController::OPTION_SYNC_TOKEN,
-			[
+			array(
 				'type'              => 'string',
 				'sanitize_callback' => 'sanitize_text_field',
-			]
+			)
 		);
 
 		register_setting(
 			self::OPTION_GROUP,
 			SyncTriggerController::OPTION_WEBHOOK_SECRET,
-			[
+			array(
 				'type'              => 'string',
 				'sanitize_callback' => 'sanitize_text_field',
-			]
+			)
 		);
 
 		add_settings_section(
 			'docsync_github_section',
 			__( 'GitHub Sync', 'docsync' ),
-			[ __CLASS__, 'render_section' ],
+			array( __CLASS__, 'render_section' ),
 			self::PAGE_SLUG
 		);
 
 		add_settings_field(
 			'docsync_github_pat',
 			__( 'Personal Access Token', 'docsync' ),
-			[ __CLASS__, 'render_pat_field' ],
+			array( __CLASS__, 'render_pat_field' ),
 			self::PAGE_SLUG,
 			'docsync_github_section'
 		);
@@ -94,7 +95,7 @@ class SettingsPage {
 		add_settings_field(
 			'docsync_github_test',
 			__( 'Connection Test', 'docsync' ),
-			[ __CLASS__, 'render_test_field' ],
+			array( __CLASS__, 'render_test_field' ),
 			self::PAGE_SLUG,
 			'docsync_github_section'
 		);
@@ -102,7 +103,7 @@ class SettingsPage {
 		add_settings_field(
 			'docsync_sync_interval',
 			__( 'Sync Interval', 'docsync' ),
-			[ __CLASS__, 'render_interval_field' ],
+			array( __CLASS__, 'render_interval_field' ),
 			self::PAGE_SLUG,
 			'docsync_github_section'
 		);
@@ -111,14 +112,14 @@ class SettingsPage {
 		add_settings_section(
 			'docsync_sync_trigger_section',
 			__( 'Sync Trigger', 'docsync' ),
-			[ __CLASS__, 'render_sync_trigger_section' ],
+			array( __CLASS__, 'render_sync_trigger_section' ),
 			self::PAGE_SLUG
 		);
 
 		add_settings_field(
 			'docsync_sync_token',
 			__( 'Sync Token', 'docsync' ),
-			[ __CLASS__, 'render_sync_token_field' ],
+			array( __CLASS__, 'render_sync_token_field' ),
 			self::PAGE_SLUG,
 			'docsync_sync_trigger_section'
 		);
@@ -126,7 +127,7 @@ class SettingsPage {
 		add_settings_field(
 			'docsync_webhook_secret',
 			__( 'Webhook Secret', 'docsync' ),
-			[ __CLASS__, 'render_webhook_secret_field' ],
+			array( __CLASS__, 'render_webhook_secret_field' ),
 			self::PAGE_SLUG,
 			'docsync_sync_trigger_section'
 		);
@@ -139,7 +140,7 @@ class SettingsPage {
 	 * @return string Sanitized interval.
 	 */
 	public static function sanitize_interval( string $value ): string {
-		$allowed = [ 'hourly', 'twicedaily', 'daily' ];
+		$allowed = array( 'hourly', 'twicedaily', 'daily' );
 
 		if ( ! in_array( $value, $allowed, true ) ) {
 			return 'twicedaily';
@@ -166,7 +167,7 @@ class SettingsPage {
 	 * Render PAT field.
 	 */
 	public static function render_pat_field(): void {
-		$value = get_option( CronSync::OPTION_PAT, '' );
+		$value  = get_option( CronSync::OPTION_PAT, '' );
 		$masked = ! empty( $value ) ? str_repeat( '*', 8 ) . substr( $value, -4 ) : '';
 		?>
 		<input
@@ -213,12 +214,17 @@ class SettingsPage {
 	 * Render interval field.
 	 */
 	public static function render_interval_field(): void {
-		$value = get_option( CronSync::OPTION_INTERVAL, 'twicedaily' );
-		$intervals = [
+		if ( DataMachineSync::is_available() ) {
+			echo '<p>' . esc_html__( 'Data Machine manages the schedule. Provision project flows with wp docsync project flows ensure.', 'docsync' ) . '</p>';
+			return;
+		}
+
+		$value     = get_option( CronSync::OPTION_INTERVAL, 'twicedaily' );
+		$intervals = array(
 			'hourly'     => __( 'Hourly', 'docsync' ),
 			'twicedaily' => __( 'Twice Daily', 'docsync' ),
 			'daily'      => __( 'Daily', 'docsync' ),
-		];
+		);
 		?>
 		<select
 			id="<?php echo esc_attr( CronSync::OPTION_INTERVAL ); ?>"
@@ -237,7 +243,7 @@ class SettingsPage {
 			printf(
 				/* translators: %s: formatted date/time */
 				esc_html__( 'Next sync: %s', 'docsync' ),
-				esc_html( wp_date( 'M j, Y \a\t g:ia', $next ) )
+				esc_html( (string) wp_date( 'M j, Y \a\t g:ia', $next ) )
 			);
 			echo '</p>';
 		}
@@ -264,7 +270,7 @@ class SettingsPage {
 	 * Render sync token field.
 	 */
 	public static function render_sync_token_field(): void {
-		$value = get_option( SyncTriggerController::OPTION_SYNC_TOKEN, '' );
+		$value  = get_option( SyncTriggerController::OPTION_SYNC_TOKEN, '' );
 		$masked = ! empty( $value ) ? str_repeat( '*', 8 ) . substr( $value, -4 ) : '';
 		?>
 		<input
@@ -296,7 +302,7 @@ class SettingsPage {
 	 * Render webhook secret field.
 	 */
 	public static function render_webhook_secret_field(): void {
-		$value = get_option( SyncTriggerController::OPTION_WEBHOOK_SECRET, '' );
+		$value  = get_option( SyncTriggerController::OPTION_WEBHOOK_SECRET, '' );
 		$masked = ! empty( $value ) ? str_repeat( '*', 8 ) . substr( $value, -4 ) : '';
 		?>
 		<input

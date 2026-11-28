@@ -12,21 +12,29 @@ use DocSync\Core\Project;
 
 class CronSync {
 
-	const CRON_HOOK = 'docsync_github_sync';
+	const CRON_HOOK       = 'docsync_github_sync';
 	const OPTION_INTERVAL = 'docsync_sync_interval';
-	const OPTION_PAT = 'docsync_github_pat';
+	const OPTION_PAT      = 'docsync_github_pat';
 
 	public static function init(): void {
-		add_action( self::CRON_HOOK, [ __CLASS__, 'run' ] );
-		add_action( 'admin_init', [ __CLASS__, 'schedule' ] );
-		register_deactivation_hook( DOCSYNC_PATH . 'docsync.php', [ __CLASS__, 'unschedule' ] );
+		add_action( self::CRON_HOOK, array( __CLASS__, 'run' ) );
+		add_action( 'plugins_loaded', array( DataMachineSync::class, 'register_task' ) );
+		add_action( 'init', array( __CLASS__, 'reconcile_ownership' ) );
+		add_action( 'admin_init', array( __CLASS__, 'schedule' ) );
+		register_deactivation_hook( DOCSYNC_PATH . 'docsync.php', array( __CLASS__, 'unschedule' ) );
+	}
+
+	public static function reconcile_ownership(): void {
+		if ( wp_next_scheduled( self::CRON_HOOK ) && DataMachineSync::is_available() ) {
+			self::unschedule();
+		}
 	}
 
 	/**
 	 * Schedule the cron event if not already scheduled.
 	 */
 	public static function schedule(): void {
-		if ( wp_next_scheduled( self::CRON_HOOK ) ) {
+		if ( DataMachineSync::is_available() || wp_next_scheduled( self::CRON_HOOK ) ) {
 			return;
 		}
 
@@ -38,10 +46,7 @@ class CronSync {
 	 * Unschedule the cron event.
 	 */
 	public static function unschedule(): void {
-		$timestamp = wp_next_scheduled( self::CRON_HOOK );
-		if ( $timestamp ) {
-			wp_unschedule_event( $timestamp, self::CRON_HOOK );
-		}
+		wp_clear_scheduled_hook( self::CRON_HOOK );
 	}
 
 	/**
@@ -51,7 +56,9 @@ class CronSync {
 	 */
 	public static function reschedule( string $interval ): void {
 		self::unschedule();
-		wp_schedule_event( time(), $interval, self::CRON_HOOK );
+		if ( ! DataMachineSync::is_available() ) {
+			wp_schedule_event( time(), $interval, self::CRON_HOOK );
+		}
 	}
 
 	/**
@@ -60,32 +67,41 @@ class CronSync {
 	 * @return array Results for each synced project.
 	 */
 	public static function run(): array {
+		if ( DataMachineSync::is_available() ) {
+			self::unschedule();
+			return array(
+				'success' => true,
+				'error'   => null,
+				'results' => array(),
+			);
+		}
+
 		$pat = get_option( self::OPTION_PAT );
 		if ( empty( $pat ) ) {
-			return [
+			return array(
 				'success' => false,
 				'error'   => 'GitHub PAT not configured',
-				'results' => [],
-			];
+				'results' => array(),
+			);
 		}
 
 		$terms = self::get_syncable_terms();
 		if ( empty( $terms ) ) {
-			return [
+			return array(
 				'success' => true,
 				'error'   => null,
-				'results' => [],
-			];
+				'results' => array(),
+			);
 		}
 
-		$github = new GitHubClient( $pat );
+		$github    = new GitHubClient( $pat );
 		$repo_sync = new RepoSync( $github );
-		$notifier = new SyncNotifier();
+		$notifier  = new SyncNotifier();
 
-		$results = [];
+		$results = array();
 
 		foreach ( $terms as $term ) {
-			$result = $repo_sync->sync( $term->term_id );
+			$result                    = $repo_sync->sync( $term->term_id );
 			$results[ $term->term_id ] = $result;
 
 			if ( $result['success'] ) {
@@ -93,11 +109,11 @@ class CronSync {
 			}
 		}
 
-		return [
+		return array(
 			'success' => true,
 			'error'   => null,
 			'results' => $results,
-		];
+		);
 	}
 
 	/**
@@ -106,22 +122,26 @@ class CronSync {
 	 * @param int $term_id Term ID.
 	 * @return array Sync result.
 	 */
-	public static function sync_term( int $term_id ): array {
-		$pat = get_option( self::OPTION_PAT );
-		if ( empty( $pat ) ) {
-			return [
-				'success' => false,
-				'error'   => 'GitHub PAT not configured',
-			];
+	public static function sync_term( int $term_id, bool $notify = true ): array {
+		if ( DataMachineSync::is_available() ) {
+			return DataMachineSync::run( $term_id );
 		}
 
-		$github = new GitHubClient( $pat );
+		$pat = get_option( self::OPTION_PAT );
+		if ( empty( $pat ) ) {
+			return array(
+				'success' => false,
+				'error'   => 'GitHub PAT not configured',
+			);
+		}
+
+		$github    = new GitHubClient( $pat );
 		$repo_sync = new RepoSync( $github );
-		$notifier = new SyncNotifier();
+		$notifier  = new SyncNotifier();
 
 		$result = $repo_sync->sync( $term_id );
 
-		if ( $result['success'] ) {
+		if ( $notify && $result['success'] ) {
 			$notifier->send( $term_id, $result );
 		}
 
@@ -134,20 +154,20 @@ class CronSync {
 	 *
 	 * @return array Array of WP_Term objects.
 	 */
-	private static function get_syncable_terms(): array {
-		$all_terms = get_terms( [
+	public static function get_syncable_terms(): array {
+		$all_terms = get_terms( array(
 			'taxonomy'   => Project::TAXONOMY,
 			'hide_empty' => false,
-		] );
+		) );
 
 		if ( is_wp_error( $all_terms ) ) {
-			return [];
+			return array();
 		}
 
-		$syncable = [];
+		$syncable = array();
 
 		foreach ( $all_terms as $term ) {
-			if ( Project::get_term_depth( $term ) !== 0 ) {
+			if ( 0 !== (int) $term->parent ) {
 				continue;
 			}
 

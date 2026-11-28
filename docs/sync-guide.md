@@ -8,6 +8,26 @@ For exact request/response shapes and permissions, see the [API Reference](api-r
 
 The sync system allows you to automatically import documentation from external repositories, convert Markdown to HTML, and organize content using the project taxonomy. Version 0.2.1 introduces enhanced project-based sync with improved term management and hierarchical subpath support.
 
+## Data Machine sync
+
+Activate **Data Machine** and **Data Machine GitHub** (`data-machine-github`). Configure GitHub credentials in Data Machine for private repositories or authenticated API limits. DocSync's own PAT is only used by the legacy sync and its diagnostic tools.
+
+Set `project_github_url` on each top-level `project` term. Set `project_docs_path` to the docs directory (defaults to `docs`), or `.` to fetch from the repository root. Provision the flows with:
+
+```bash
+wp docsync project flows ensure --dry-run
+wp docsync project flows ensure
+wp docsync project flows ensure --project=my-project
+```
+
+The `docsync/ensure-sync-flows` ability takes the equivalent optional `project` (slug) and `dry_run` (boolean) inputs. DocSync provisions one **DocSync** pipeline and one daily flow per eligible project, storing the flow ID in `project_dm_flow_id`. Re-run ensure after changing a URL or path to update the existing flow. Changing the source does not automatically purge posts from the previous source.
+
+The `github` fetch step reads `*.md` files from the default branch. The `docsync_apply_github_file` system task applies additions, edits, and removals without AI. Edits match existing posts by their docs-relative source path within the project, preserving post IDs and URLs. If the configured directory is missing, the fetch step fails rather than reporting a successful sync.
+
+Use **Sync Now**, `wp docsync docs sync <term_id>`, or `docsync/sync-docs` to queue a run. Use `wp docsync docs sync --all` for all projects. A queued response means Data Machine accepted the run, not that the documentation has been updated. Check Data Machine's job history for fetch errors, and make sure the site's Action Scheduler queue is running. DocSync updates the project's sync metadata when its apply step runs.
+
+When both Data Machine and the GitHub handler are available, DocSync disables its `docsync_github_sync` cron event. Provision the flows as part of enabling the extension; projects without a flow will not sync in this mode. Without the integration, DocSync retains its legacy WP-Cron runner, GitHub PAT, and interval settings under **Documentation → Settings**.
+
 ## Key Concepts
 
 ### Project Structure
